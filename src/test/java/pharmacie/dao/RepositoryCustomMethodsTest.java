@@ -3,11 +3,8 @@ package pharmacie.dao;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import pharmacie.entity.*;
-
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -15,45 +12,106 @@ import static org.junit.jupiter.api.Assertions.*;
 public class RepositoryCustomMethodsTest {
 
     @Autowired
-    private CategorieRepository categorieRepository;
-    @Autowired
     private MedicamentRepository medicamentRepository;
 
+    @Autowired
+    private CategorieRepository categorieRepository;
 
-    @Test // Ce test se base uniquement sur les données définies dans data.sql
-    public void testMedicamentCustomMethods() {    
-        Medicament indisponible = medicamentRepository.findByNom("Lévofloxacine 500mg").orElseThrow();
-        Medicament disponible   = medicamentRepository.findByNom("Doliprane Effervescent 1g").orElseThrow();
-    
-        // Trouve tous les médicaments disponibles
-        List<Medicament> disponibles = medicamentRepository.findByIndisponibleFalse();
+    @Autowired
+    private CommandeRepository commandeRepository;
 
-        assertTrue(disponibles.contains(disponible));
-        assertFalse(disponibles.contains(indisponible));        
-        assertFalse(disponibles.isEmpty());
+    @Autowired
+    private LigneRepository ligneCommandeRepository;
+
+    @Autowired
+    private DispencaireRepository dispensaireRepository;
+
+    // --------------------------------------------------
+    // 1️⃣ Un médicament sans catégorie est interdit
+    // --------------------------------------------------
+    @Test
+    void unMedicamentSansCategorieEstInterdit() {
+        Medicament m = new Medicament();
+        m.setNom("Doliprane");
+
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () -> medicamentRepository.saveAndFlush(m),
+            "Should not save Medicament without Categorie"
+        );
     }
 
-    @Test // Ce test crée les enregistrements nécessaires
-    public void testCategorieCustomMethods() {
-        Categorie c1 = new Categorie();
-        c1.setLibelle("AnalgesiquesTest");
-        categorieRepository.save(c1);
+    // --------------------------------------------------
+    // 2️⃣ Supprimer une catégorie sans médicaments
+    // --------------------------------------------------
+    @Test
+    void supprimerCategorieSansMedicamentsEstAutorise() {
+        Categorie c = new Categorie();
+        c.setLibelle("CategorieVide");
+        categorieRepository.saveAndFlush(c);
 
-        Categorie c2 = new Categorie();
-        c2.setLibelle("AntibiotiquesTest");
-        categorieRepository.save(c2);
-
-        // findByLibelle
-        Categorie found = categorieRepository.findByLibelle("AnalgesiquesTest");
-        assertNotNull(found);
-        assertEquals("AnalgesiquesTest", found.getLibelle());
-
-        // findByLibelleContaining
-        List<Categorie> list = categorieRepository.findByLibelleContaining("iquesTest");
-        assertEquals(2, list.size());
-        assertTrue(list.stream().anyMatch(cat -> cat.getLibelle().equals("AntibiotiquesTest")));
-        assertTrue(list.stream().anyMatch(cat -> cat.getLibelle().equals("AnalgesiquesTest")));
+        assertDoesNotThrow(() -> {
+            categorieRepository.delete(c);
+            categorieRepository.flush();
+        });
     }
 
+    // --------------------------------------------------
+    // 3️⃣ Supprimer une catégorie avec médicaments interdit
+    // --------------------------------------------------
+    @Test
+    void supprimerCategorieAvecMedicamentsEstInterdit() {
+        Categorie c = new Categorie();
+        c.setLibelle("CategorieAvecMedocs");
+        categorieRepository.saveAndFlush(c);
 
+        Medicament m = new Medicament();
+        m.setNom("MedocTest");
+        m.setCategorie(c);
+        medicamentRepository.saveAndFlush(m);
+
+        assertThrows(
+            DataIntegrityViolationException.class,
+            () -> {
+                categorieRepository.delete(c);
+                categorieRepository.flush();
+            }
+        );
+    }
+
+    // --------------------------------------------------
+    // 4️⃣ Supprimer une commande supprime ses lignes
+    // --------------------------------------------------
+    @Test
+    void supprimerCommandeSupprimeSesLignes() {
+        Commande commande = new Commande();
+        commandeRepository.saveAndFlush(commande);
+
+        LigneCommande ligne = new LigneCommande();
+        ligne.setCommande(commande);
+        ligneCommandeRepository.saveAndFlush(ligne);
+
+        commandeRepository.delete(commande);
+        commandeRepository.flush();
+
+        assertTrue(ligneCommandeRepository.findAll().isEmpty());
+    }
+
+    // --------------------------------------------------
+    // 5️⃣ Supprimer un dispensaire supprime ses commandes
+    // --------------------------------------------------
+    @Test
+    void supprimerDispensaireSupprimeSesCommandes() {
+        Dispensaire d = new Dispensaire();
+        dispensaireRepository.saveAndFlush(d);
+
+        Commande c = new Commande();
+        c.setDispensaire(d);
+        commandeRepository.saveAndFlush(c);
+
+        dispensaireRepository.delete(d);
+        dispensaireRepository.flush();
+
+        assertTrue(commandeRepository.findAll().isEmpty());
+    }
 }

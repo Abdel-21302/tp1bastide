@@ -36,6 +36,11 @@ public class Commande {
         this.destinataire = destinataire;
     }
 
+    public void setDispensaire(Dispensaire d) {
+        // TODO Auto-generated method stub
+        throw new UnsupportedOperationException("Unimplemented method 'setDispensaire'");
+    }
+
 
    
 }
